@@ -38,7 +38,7 @@ export extra_mem_bot=8000000
 #    immediately with the correct "not found" result.
 export MKTEXTFM=0
 
-OUT="AI-Agents-in-Depth-Bojie-Li-v2.0-id.pdf"
+OUT="AI-Agents-in-Depth-Bojie-Li-v3.0-id.pdf"
 CHAPTERS=(
     introduction.md
     chapter1.md
@@ -52,6 +52,7 @@ CHAPTERS=(
     chapter9.md
     chapter10.md
     afterword.md
+    reference-answers.md
 )
 
 # Verify all chapters exist

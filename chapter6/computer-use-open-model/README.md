@@ -14,7 +14,7 @@
 
 ### 把模型接口与浏览器动作分开理解
 
-这个实现对应实验 6-8、6-9 中可更换提供商的路线：模型读取截图，返回结构化动作，浏览器执行一个动作，再把新观察送回模型。文档中的托管示例使用 OpenRouter 上的 `qwen/qwen3-vl-32b-instruct`；也可以连接自己的 vLLM、SGLang 或其他兼容服务。
+这个实现对应实验 6-9、6-10 中可更换提供商的路线：模型读取截图，返回结构化动作，浏览器执行一个动作，再把新观察送回模型。文档中的托管示例使用 OpenRouter 上的 `qwen/qwen3-vl-32b-instruct`；也可以连接自己的 vLLM、SGLang 或其他兼容服务。
 
 兼容端点需要接收包含截图的 OpenAI 风格消息，能通过原生 `json_schema` 或提示中的 schema 返回 Browser Use 动作，每轮提供足以选择一个浏览器动作的信息，并保留实际模型标识。“开放模型”描述权重与许可，OpenRouter 只是其中一条托管路线；通过同一个网关访问的不同模型仍是不同实验条件。
 
@@ -22,7 +22,7 @@
 
 ## 准备环境与输入
 
-本项目包含多条路径。先选定要观察的流程，再阅读对应的依赖和输入要求。下文保留了各条路径的完整配置，运行时应保持模型、文件路径与所选入口一致。
+先安装 Python 依赖和 Playwright 的 Chromium。复核浏览器动作时可先走本地演示；要检验视觉模型能否读懂截图，再配置支持图片输入的模型端点。
 
 ### 安装固定版本的浏览器依赖
 
@@ -43,7 +43,7 @@ python -m playwright install chromium
 
 ### 先做一个小规模观察
 
-以下命令从本实验目录执行。先完成前面的环境准备，再观察这条路径的输入和输出。
+先用下列 `--dry-run` 入口检查本地调用路径。切换真实模型后，留意它看到的截图与执行后的新截图是否对应同一次操作。
 
 ```bash
 python main.py --dry-run
@@ -102,7 +102,7 @@ python validate_run.py runs/<run-id> --latest validation/latest.json
 
 # Open-model Computer Use companion
 
-This is the provider-portable arm for Experiments 6-8 and 6-9. It runs the
+This is the provider-portable arm for Experiments 6-9 and 6-10. It runs the
 same screenshot → structured action → browser execution loop without requiring
 an Anthropic or OpenAI model account. The documented hosted route uses the
 open-weight `qwen/qwen3-vl-32b-instruct` model through OpenRouter. The same
@@ -122,8 +122,8 @@ OpenRouter returned the requested `qwen/qwen3-vl-32b-instruct` model for all
 and completed in 16 steps. The deterministic validator matched the final
 64°F/Sunny answer to the retained browser observation, verified 15 screenshot
 hashes and the one-action-per-step read-only trajectory, and found no retained
-credential. This completes the Experiment 6-9 open-model arm only; the
-Anthropic-native Experiment 6-8 arm remains separate.
+credential. This completes the Experiment 6-10 open-model arm only; the
+Anthropic-native Experiment 6-9 arm remains separate.
 
 ## Endpoint contract
 
@@ -211,3 +211,7 @@ limit, final browser observation, screenshot hashes, and credential scan:
 ```bash
 python validate_run.py runs/<run-id> --latest validation/latest.json
 ```
+
+### 归档材料复核（2026-10-07）
+
+manifest 的 25 项产物中，22 项哈希一致；`acceptance.json`、`history.json` 和 `summary.json` 与归档哈希不同。截图与原始响应仍可用于检查动作和页面变化，汇总文件的一致性问题单独记录，历史哈希未重写。

@@ -1,28 +1,18 @@
 # Event-Triggered AI Agent with MCP Tools / 事件驱动 AI Agent（MCP 工具）
 
-Agent 不一定每次都由用户发一句话启动。定时任务、文件变化和外部消息也可以触发工作。本实验先用本地事件理解事件到任务的转换。
+假设你请助理每小时检查一次备份。到了整点，定时器发出一条消息。这时你知道检查该开始了；要知道备份有没有成功，还得看助理查了什么、拿到了什么结果。本实验先在本地观察定时器如何唤醒处理器，再用 HTTP 接口追踪一项请求怎样得到答复。
 
 [English](#english)
-
-建议按以下顺序阅读：[理解问题与方法](#learning-0) → [准备环境与输入](#learning-1) → [按照步骤完成实验](#learning-2) → [分析结果与形成判断](#learning-3) → [阅读实现与继续探索](#learning-4) → [排查问题与查阅资料](#learning-5)。
 
 <a id="learning-0"></a>
 
 ## 理解问题与方法
 
-事件循环接收事件、排队并交给处理逻辑。触发发生与任务完成是两个时刻；周期事件还可能在上一次处理结束前再次到达。把事件类型和处理状态分开，才容易解释等待与重复执行。
+离线演示里，定时器和文件监听器负责发现变化，把事件放进同一个队列。事件循环每次取出一条，交给处理器。这样，发现文件被修改的代码只管报告“哪个文件变了”；如何读文件、要不要通知用户，可以交给同一个处理器决定。
 
-具备**原生异步**能力、可响应多源事件的现代 AI Agent。基于 **FastAPI** 构建，集成 **42 个 MCP 工具**（浏览器自动化、网络搜索、文档处理等）。
+HTTP 服务提供另一种入口。调用者把 Web 消息、邮件、GitHub 更新或定时提醒提交给 FastAPI，服务在本次请求里等待 Agent 处理完再返回。两种入口使用同一套事件类型，但 `POST /event` 的调用者收到的已经是处理结果。要观察生产者先投递、消费者稍后取出的过程，请看下面的本地队列演示。
 
-### 功能
-
-#### 核心能力
-- ✅ **原生异步** — FastAPI + 清晰的 async/await
-- ✅ **42 个 MCP 工具** — 自动从 3 个 MCP 服务器加载
-- ✅ **事件驱动** — 响应 Web 消息、邮件、GitHub 更新、定时器
-- ✅ **System Hints** — 时间戳、工具计数、TODO 管理
-- ✅ **自动 API 文档** — 交互式 Swagger UI：`/docs`
-- ✅ **后台任务** — 进程监控与系统告警
+服务还可以加载三个 MCP 服务器提供的协作、执行和感知工具。时间戳、工具计数和待办事项帮助读者对照执行过程；后台另有进程监控和系统提醒。运行时打开 `/docs` 可查看 HTTP 接口，访问 `/mcp/status` 可查看这次成功加载的工具及其分组。下面按实验配置列出 42 个工具的分工。
 
 #### MCP 工具分类
 
@@ -46,7 +36,7 @@ Agent 不一定每次都由用户发一句话启动。定时任务、文件变�
 
 ### 架构
 
-（与英文侧相同，见 English 部分 Architecture 图。）
+本地演示的路径是“定时器或文件监听器 → 事件队列 → 处理器”。HTTP 入口的路径是“调用端 → FastAPI → Agent → 工具或最终答复”。要追踪其中一步，可以分别打开[事件循环](event_loop_demo.py)、[HTTP 处理函数](server_fastapi.py)和[模型与工具的交互循环](agent.py)。
 
 ### 事件类型
 
@@ -104,7 +94,7 @@ class EventType(Enum):
 
 ## 准备环境与输入
 
-先从本地示例开始。依赖安装可能需要联网，但下面标明的离线路径不需要模型 API Key。若随后切换到真实模型，请再完成相应的服务配置。
+本机先用 `event_loop_demo.py --mock` 检查事件如何到达处理循环；要区分一次性与重复触发，再分别选择 `timer` 和 `recurring`。这一步观察调度过程，无需调用模型。
 
 ### 事件驱动演示（离线可运行，无需 API Key）
 
@@ -206,9 +196,11 @@ AGENT_PORT=9000 python server.py
 
 #### 安装
 
+本实验位于第 6 章，但复用第 4 章的 MCP 工具服务器。当前 `ch6` extra 不包含 FastAPI、Uvicorn 和 MCP 依赖，因此安装时同时启用 `ch6` 和 `ch4`。
+
 ```bash
-# 在仓库根目录使用统一的第 6 章环境
-uv sync --locked --python 3.12 --extra ch6
+# 在仓库根目录安装第 6 章与共享 MCP 工具依赖
+uv sync --locked --python 3.12 --extra ch6 --extra ch4
 
 # 切换目录前先激活环境：
 # macOS/Linux：
@@ -217,7 +209,7 @@ source .venv/bin/activate
 # Windows cmd：.venv\Scripts\activate.bat
 
 # 未安装 uv 时可用 pip 兜底：
-# python -m pip install -e ".[ch6]"
+# python -m pip install -e ".[ch6,ch4]"
 
 cd chapter6/agent-with-event-trigger
 
@@ -236,10 +228,10 @@ export KIMI_API_KEY='your-api-key-here'
 
 ```bash
 # 在仓库根目录安装 pytest 所需的 dev extra：
-uv sync --locked --python 3.12 --extra ch6 --extra dev
+uv sync --locked --python 3.12 --extra ch6 --extra ch4 --extra dev
 
 # pip 测试兜底路径：
-# python -m pip install -e ".[ch6,dev]"
+# python -m pip install -e ".[ch6,ch4,dev]"
 
 cd chapter6/agent-with-event-trigger
 python -m pytest tests
@@ -397,11 +389,83 @@ python client.py --message "Create a Python hello world script"
 python client.py --event-type timer_trigger --message "检查每日备份"
 ```
 
+### 扩展（选做）：多来源接入与故障注入
+
+正文实验 6-1 的选做扩展在 [`multisource/`](multisource/) 中实现，离线运行，不需要 API Key：
+
+```bash
+cd chapter6/agent-with-event-trigger
+python multisource_demo.py                      # 临时目录，脚本化回复
+python multisource_demo.py --workdir runs/demo  # 保留 SQLite、邮箱和渠道文件，便于事后查看
+python multisource_demo.py --live --provider kimi   # 可选：用真实模型起草回复，需按上文在仓库根目录安装
+```
+
+三个来源各有一个适配器，都先验证来源、生成信封、写入接入日志，再确认来源：
+
+| 来源 | 验证 | `dedupe_key` | `thread` | 确认 |
+|---|---|---|---|---|
+| Webhook（标准库 `http.server`，`127.0.0.1`） | HMAC-SHA256 签名，覆盖投递 ID 和正文 | 投递 ID | 退款单号 | 返回 HTTP 200 |
+| SQS（[`fake_sqs.py`](multisource/fake_sqs.py) 本地模拟 FIFO 队列） | 队列记录的 `SenderId`（发布者不能自填）在白名单内 | `MessageId` | `MessageGroupId` | 删除消息 |
+| 测试邮箱（本地目录 `INBOX/`、`Sent/`） | DKIM 通过，且签名域与发件人域名一致 | `Message-ID` | 首个 `References` | 记录读取位置 |
+
+验证不通过、缺少必要字段或事件类型不受支持的输入不写入接入日志，而是在审计表里记一条 `source_rejected`，同时照常确认来源，免得来源反复重投一条永远处理不了的消息。原始载荷按内容的 SHA-256 存放，重投不会覆盖已有事件引用的字节。
+
+接入日志是一个 SQLite 文件里的 `events` 表：触发器禁止更新和删除，`dedupe_key` 有唯一约束，`(thread, thread_seq)` 记录线程内顺序。来源进度（`source_progress`）、分派进度（`dispatch`）、任务状态（`task_state`）和发件箱（`outbox`）分表保存，与正文的三种进度一一对应；三类故障的证据写在只增不改的 `audit` 表里。
+
+模拟 SQS 不是 AWS 服务。它保留了实验依赖的语义：接收后在可见性超时内隐藏消息，每次接收换一个接收句柄，过期句柄不能删除消息，未删除的消息超时后重新可见，同一消息组在前一条处理完之前不投递下一条。它存放在单独的文件里，代表外部服务，适配器进程被杀不会影响它。测试邮箱同样是本地模拟，与需要 Unipile 凭据的真实邮箱实验无关，不改变实验 6-1 的验收状态。
+
+故障由 [`faults.py`](multisource/faults.py) 注入：每个角色（Webhook 服务、SQS 轮询、邮箱轮询、运行时）都是独立进程，`MULTISOURCE_FAULT` 指定故障点；子进程到达故障点后打印标记并等待，父进程随即发送 `SIGKILL`，没有 `finally` 或缓冲写入能够执行。
+
+| 故障 | 注入方式 | 日志中的证据 |
+|---|---|---|
+| 1. 重复投递 | 用同一 `X-Delivery-Id` 签名 POST 两次；另 POST 一次错误签名 | `appended` → `deduplicated`；伪造请求 `source_rejected`，返回 401 |
+| 2. 确认前崩溃 | `sqs_after_log`：写入日志后、删除消息前杀掉 SQS 适配器 | `appended` → `redelivered`（`receive_count: 2`）→ `deduplicated` → `acked`；日志仍只有一条事件 |
+| 3. 回执前崩溃 | `runtime_after_send`：每次发出回复后、记录回执前杀掉运行时，共四次 | 邮件 `reply_verified_not_resent`（查已发送记录）；App 对话 `reply_confirmed_by_idempotency_key`（服务端按幂等键返回原消息）；短信 `reply_needs_manual_confirmation`（不重发） |
+
+运行时每次启动都从日志重放：先核对发件箱中有发送意图、没有回执的回复，再分派新事件，最后按线程逐条处理。发送前先在 `outbox` 记下发送意图和幂等键（`reply-<event_id>`），再调用渠道。核对时把“有意图、无回执”当作崩溃留下的发送，这只有在没有另一个运行时正在发送时才成立，所以同一工作目录只允许一个运行时（`runtime.lock` 上的 `flock`，进程被杀后由操作系统释放）。
+
+离线测试覆盖三类故障、线程内顺序、发件箱核对和模拟 SQS 的语义：
+
+```bash
+python -m pytest tests/test_multisource.py
+```
+
+规范运行记录见 [`validation/experiment_6_1_multisource/`](validation/experiment_6_1_multisource/)，其中 `summary.json` 保存每项检查和对应的审计记录，`manifest.json` 记录其 SHA-256。
+
 <a id="learning-3"></a>
 
 ## 分析结果与形成判断
 
-模拟处理器不产生真实模型决策，但能展示事件调度。检查重复事件是否导致重复任务、退出时还有没有待处理事件，以及异常是否被清楚记录。
+先跑上面的一次性定时器示例。在终端里依次找到定时器触发、事件循环取出事件和模拟处理器打印动作这三处。如果最后一行说“共处理 1 个事件”，它统计的是循环取出并尝试分发的次数。`--mock` 打印的备份检查步骤只是演示文字，备份系统究竟返回了什么，仍然未知。
+
+换到 HTTP 入口，可以沿一次响应检查更多内容：
+
+| 要回答的问题 | 看哪里 |
+|---|---|
+| 这份响应对应哪个事件？ | 读响应的 `event_id`。处理函数在 Agent 返回后才把它交给调用方。 |
+| Agent 有没有给出最终答复？ | 对照 `result.success` 和 `result.final_answer`。外层 `success` 表示接口正常返回，内层才是 Agent 报告的处理结果。 |
+| 工具实际返回了什么？ | 启用轨迹保存后，打开服务端 `result.trajectory_file` 指向的 JSON，对照 `tool_calls` 中的工具名、参数、结果和错误，再读最终答复。 |
+
+如果连续提交了两次请求，第二次看到的 `tool_calls_count` 可能包含第一次的调用。这个 Agent 会保留会话历史，默认轨迹文件也会在后续迭代中更新。要只分析第二次请求，可以在两次返回后分别保存轨迹，再比较新增的调用编号。一个事件 ID 能帮助辨认请求，却不能单独证明某项外部操作已经成功。
+
+**再看一封会议邀请。** 假设对方约了 10:00 到 11:00，日历上已有一场从 09:30 开始的会。若这场会恰好在 10:00 结束，两场会首尾相接；若在 10:01 结束，它们就重叠了一分钟。可以在实验目录运行下面的例子，直接调用邮箱处理器使用的函数。两个时间段都用 UTC。
+
+```python
+from datetime import datetime, timezone
+from unipile_mailbox_experiment import event_overlaps
+
+def at(hour, minute):
+    return datetime(2026, 7, 30, hour, minute, tzinfo=timezone.utc)
+
+for minute, cancelled in [(0, False), (1, False), (1, True)]:
+    event = {"start": at(9, 30).isoformat(), "end": at(10, minute).isoformat(),
+             "is_cancelled": cancelled}
+    print(event_overlaps(event, at(10, 0), at(11, 0)))
+```
+
+结果依次为 `False`、`True`、`False`。最后一次保留了重叠的一分钟，但原会议已经取消。沿着[邮箱处理器](unipile_mailbox_experiment.py)里的 `_meeting` 往下读：它在所选日历里数出冲突，有冲突就拟婉拒信，没有冲突就拟接受信，并把草稿写入 `meeting_reply_draft.txt`。要判断邀请者是否已经收到答复，还得查发送记录。
+
+这段练习可以离线验证时间判断。要核实真实邮箱里那场会议，还需要读到日历服务返回的事件。[邮箱运行摘要](validation/experiment_6_1/credential_probe_20260730T064500Z/summary.json)显示，当次试跑停在凭据检查，尚无会议邀请的处理回执。
 
 ### 检查自己的解释
 
@@ -414,9 +478,9 @@ python client.py --event-type timer_trigger --message "检查每日备份"
 ### 项目说明
 
 > Companion code for *AI Agents in Depth*, Chapter 6 — **Experiment 6-1 ★★★**. FastAPI event-driven Agent with async MCP tool loading from collaboration / execution / perception servers.
-> 配套《深入理解 AI Agent》第 4 章 **实验 6-1 ★★★**。FastAPI 事件驱动 Agent，异步加载协作/执行/感知 MCP 工具。
+> 配套《深入理解 AI Agent》第 6 章 **实验 6-1 ★★★**。FastAPI 事件驱动 Agent，异步加载协作/执行/感知 MCP 工具。
 
-← [Chapter 4 index / 返回第 4 章目录](../README.md)
+← [Chapter 6 index / 返回第 6 章目录](../README.md)
 
 ---
 
@@ -466,6 +530,8 @@ agent-with-event-trigger/
 ├── agent.py                 # Event-triggered agent with system hints
 ├── event_types.py           # Event type definitions
 ├── event_loop_demo.py       # Offline event-loop demo (timer / recurring / file-watch triggers)
+├── multisource/             # Optional extension: Webhook/SQS/mailbox adapters, ingress log, faults
+├── multisource_demo.py      # Runs the three fault-injection scenarios offline
 ├── server.py                # FastAPI server (main entry point)
 ├── tests/                   # Automated regressions and manual live demos
 │   └── manual/
@@ -548,8 +614,8 @@ curl -X POST http://localhost:8000/mcp/reload
 #### 导入错误
 
 ```bash
-# 从仓库根目录重新安装统一的第 4 章环境
-uv sync --locked --python 3.12 --extra ch4
+# 从仓库根目录重新安装第 6 章与共享 MCP 工具依赖
+uv sync --locked --python 3.12 --extra ch6 --extra ch4
 
 # 单项目兼容路径：
 # python -m pip install -r requirements.txt
@@ -713,13 +779,44 @@ with the observed HTTP receipt; they are never treated as experiment evidence.
 The official endpoint versions used by the implementation are pinned in
 `experiment_protocol.json`.
 
+### Optional extension: multi-source ingress and fault injection
+
+The chapter's optional extension lives in [`multisource/`](multisource/) and runs offline with no API key:
+
+```bash
+python multisource_demo.py                          # temp workdir, scripted replies
+python multisource_demo.py --workdir runs/demo      # keep the SQLite files, mailbox and channel files
+python multisource_demo.py --live --provider kimi   # optional: real model; needs the repo-root install
+python -m pytest tests/test_multisource.py
+```
+
+A signed Webhook endpoint (stdlib `http.server`, HMAC-SHA256 over delivery ID and body), a local FIFO
+queue simulation with SQS semantics (`multisource/fake_sqs.py`: visibility
+timeout, receipt handles, redelivery, message-group order) and a local test
+mailbox each verify the source, build an envelope, append it to an
+append-only SQLite ingress log with a unique `dedupe_key`, and only then
+acknowledge the source; inputs that fail verification or validation are
+acked and recorded as `source_rejected` instead of logged. Source progress, dispatch progress, task state and the
+outbox are separate tables. Every role is its own OS process; faults are a
+`SIGKILL` from the parent at a named point (`MULTISOURCE_FAULT`):
+
+1. **Duplicate delivery** -- the same `X-Delivery-Id` posted twice gives one event and a `deduplicated` audit record.
+2. **Crash before ack** (`sqs_after_log`) -- the message becomes visible again, is re-read (`redelivered`, receive count 2), deduplicated, then deleted.
+3. **Crash before receipt** (`runtime_after_send`) -- on restart the runtime reconciles the outbox: mail is checked in the Sent folder (`reply_verified_not_resent`), app chat is re-sent with the same idempotency key and the server returns the original message, SMS has neither and is marked `reply_needs_manual_confirmation`.
+
+The simulated mailbox is separate from the real Unipile mailbox experiment and
+does not change its blocked status. The canonical run is under
+[`validation/experiment_6_1_multisource/`](validation/experiment_6_1_multisource/).
+
 ### Quick Start
 
 #### Installation
 
+This Chapter 6 experiment reuses the Chapter 4 MCP tool servers. The current `ch6` extra does not include FastAPI, Uvicorn or MCP, so enable both `ch6` and `ch4` when installing.
+
 ```bash
-# From the repository root: use the shared Chapter 4 environment
-uv sync --locked --python 3.12 --extra ch4
+# From the repository root: install Chapter 6 and shared MCP tool dependencies
+uv sync --locked --python 3.12 --extra ch6 --extra ch4
 
 # Activate it before changing directories:
 # macOS/Linux:
@@ -728,9 +825,9 @@ source .venv/bin/activate
 # Windows cmd: .venv\Scripts\activate.bat
 
 # pip fallback when uv is not installed:
-# python -m pip install -e ".[ch4]"
+# python -m pip install -e ".[ch6,ch4]"
 
-cd chapter4/agent-with-event-trigger
+cd chapter6/agent-with-event-trigger
 
 # Single-project compatibility path, still supported during migration:
 # python -m pip install -r requirements.txt
@@ -748,12 +845,12 @@ Automated tests are offline regressions under `tests/` and do not require an API
 
 ```bash
 # From the repository root, include the dev extra for pytest:
-uv sync --locked --python 3.12 --extra ch4 --extra dev
+uv sync --locked --python 3.12 --extra ch6 --extra ch4 --extra dev
 
 # pip testing fallback:
-# python -m pip install -e ".[ch4,dev]"
+# python -m pip install -e ".[ch6,ch4,dev]"
 
-cd chapter4/agent-with-event-trigger
+cd chapter6/agent-with-event-trigger
 python -m pytest tests
 ```
 
@@ -989,6 +1086,8 @@ agent-with-event-trigger/
 ├── agent.py                 # Event-triggered agent with system hints
 ├── event_types.py           # Event type definitions
 ├── event_loop_demo.py       # Offline event-loop demo (timer / recurring / file-watch triggers)
+├── multisource/             # Optional extension: Webhook/SQS/mailbox adapters, ingress log, faults
+├── multisource_demo.py      # Runs the three fault-injection scenarios offline
 ├── server.py                # FastAPI server (main entry point)
 ├── tests/                   # Automated regressions and manual live demos
 │   └── manual/
@@ -1127,8 +1226,8 @@ curl -X POST http://localhost:8000/mcp/reload
 #### Import Errors
 
 ```bash
-# Reinstall the shared Chapter 4 environment from the repository root
-uv sync --locked --python 3.12 --extra ch4
+# Reinstall Chapter 6 and shared MCP tool dependencies from the repository root
+uv sync --locked --python 3.12 --extra ch6 --extra ch4
 
 # Single-project compatibility path:
 # python -m pip install -r requirements.txt

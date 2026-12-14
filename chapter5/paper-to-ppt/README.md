@@ -1,22 +1,14 @@
-# Experiment 5-4: Paper → PPT (Proposer–Reviewer) / 实验 5-4：基于论文的 PPT 自动生成（提议者-审核者机制）
+# Experiment 5-6: Paper → PPT / 实验 5-6：基于论文的 PPT 自动生成
 
-生成幻灯片源码时看不出的布局问题，常常在渲染后才出现。本实验让提议者生成 Slidev 文稿，再让审核者查看实际页面，学习“生成、观察、修改”的迭代方法。
+假设要给第一次接触 Transformer 的同学讲这篇论文。稿子里有模型结构图，也写了图注。等幻灯片投上屏幕，却发现最后一行字挤到了图上。只读源码的助手在什么环节能发现这个问题？
 
 [English](#english)
-
-建议按以下顺序阅读：[理解问题与方法](#learning-0) → [准备环境与输入](#learning-1) → [按照步骤完成实验](#learning-2) → [分析结果与形成判断](#learning-3) → [阅读实现与继续探索](#learning-4) → [排查问题与查阅资料](#learning-5)。
 
 <a id="learning-0"></a>
 
 ## 理解问题与方法
 
-提议者负责内容与代码，审核者依据渲染图指出问题。审核需要具体对象，例如某页文字溢出或图表看不清，而不只是“再美观一点”。每轮修改都应能对应上一轮发现的问题。
-
-### 为什么需要"渲染出来再看"
-
-Agent 写完 Slidev 代码时**并不知道实际渲染效果**：内容会不会太挤、文字会不会溢出、
-图片尺寸是否合适——这些只有真正渲染成像素才看得出来。所以 Reviewer 接触到的是
-Proposer 看不到的**新信息**（渲染结果），这正是本机制的价值所在。
+提议者读论文，编写 Slidev 源码。渲染程序把源码变成听众将会看到的页面，审核者再看截图。它可以指出“第 2 页的图太小”或“第 3 页文字太挤”，把页码和修改建议交回提议者。下一轮用同一页的新截图检查，改动究竟解决了哪一个问题。这个分工让提议者读得到意见，也让历次截图留在它的上下文之外。
 
 ### 提议者-审核者分工
 
@@ -31,16 +23,12 @@ Reviewer 的建议是结构化、可执行的，而非模糊的"不好看"，包
 
 Proposer 收到反馈 → 理解意图 → 修订代码 → 再次提交 Reviewer，循环直到 `pass` 或达最大轮数。
 
-### 关于"第一版故意写得很挤"
+### 早期版本的"拥挤初稿"
 
-为了**稳定复现**"渲染 → 发现问题 → 修订"的闭环，`agents.py` 里让 Proposer/单 Agent 的
-**首版**先把整篇论文塞进约 4 页、成段贴原文（一种常见的"先把内容倒进去"的初稿写法）。
-这会产生**真实的**文字溢出与图表被裁切（见 `slidev_workspace/exports/dual_round1/2.png`：
-段落太长、图表底部超出页面）。
-
-Reviewer 的问题都是视觉模型（默认 gpt-5.6-luna）**看真实像素**得出的，修订也是
-真实的——不是预设脚本。若把首版指令改成"直接生成 8-12 页精简版"，视觉模型往往一版就过关，
-反而看不到迭代过程。一次真实运行的结果（会有随机波动）：
+早期版本为了**稳定复现**"渲染 → 发现问题 → 修订"的闭环，让 Proposer/单 Agent 的
+**首版**先把整篇论文塞进约 4 页、成段贴原文。当前 `agents.py` 已不这样做：两组都直接要求
+18–20 页、每页最多 4 个要点，并在渲染前做源码检查，所以分工方案常常首轮就通过（v9 即如此）。
+下面是早期版本一次真实运行的结果，只用来说明一次修改的过程（会有随机波动）：
 
 ```
 双 Agent：round1 score=85 pass=False（4 个 medium：p2/p3/p4 overcrowded、p2 image_size）
@@ -52,7 +40,7 @@ Reviewer 的问题都是视觉模型（默认 gpt-5.6-luna）**看真实像素**
 
 ## 准备环境与输入
 
-先从本地示例开始。依赖安装可能需要联网，但下面标明的离线路径不需要模型 API Key。若随后切换到真实模型，请再完成相应的服务配置。
+先运行 `demo.py --smoke` 检查 Node、Slidev 和 Chromium。渲染能跑通后，`--dry-run` 可以在不调用模型的情况下生成页面并经历一次审核，便于分清渲染故障和内容问题。
 
 <a id="learning-2"></a>
 
@@ -141,10 +129,31 @@ python demo.py --paper my_paper.md --out-dir run_my   # 换论文、换输出目
 
 ### 从已有观察提出问题
 
-Proposer 只写 Slidev 代码、Reviewer 真正把每页**渲染成 PNG** 再用 **Vision LLM 看图**
-挑毛病（文字溢出 / 内容拥挤 / 图片尺寸），Proposer 据结构化反馈迭代修订。相比"单 Agent
-自审"（把历次渲染图片都堆在同一上下文里），双 Agent 分工的**上下文峰值显著更小**——
-因为 Proposer 全程不看图片、Reviewer 每轮只看最新一版截图。
+打开[20 页稿的对照记录](validation/runs/exp5-4-real-pdf-both-20260730-v9/comparison_summary.json)。两种做法都从同一份论文 PDF 出发，用到三张从原文裁出的图。先看独立审核给成稿打了多少分，再比较为得到这个分数，各自一次请求最多带了多少上下文。
+
+| v9 实测 | 提议者与审核者分工 | 单个 Agent 自审 |
+|---|---:|---:|
+| 成稿评分 | 95 | 95 |
+| 单次请求的输入峰值（token） | 24,186 | 92,601 |
+| 方案总用量（token） | 73,227 | 298,259 |
+
+两份成稿这次得分相同。若上下文窗口有限，分工的好处体现在哪里？自审时，旧截图会和新截图一起进入后续请求；分工后，提议者只收文字反馈，审核者每轮只看当前截图。表中两项用量分别回答“一次最多需要装下多少”和“做完整次实验一共用了多少”。前面早期版本的拥挤初稿演示，用来观察一次具体修改；这里的数字取自 v9 的独立对照。继续做[讲解视频实验](../paper-to-video/)时，用的是较早的 22 页稿 v2，页码要回到那一版查。
+
+解读这张表时，还要知道两组不只差在“是否分工”：
+
+| 条件 | 提议者与审核者分工 | 单个 Agent 自审 |
+|---|---|---|
+| 看到的截图 | 审核者每轮只看当前版 | 历次截图一直留在同一对话里 |
+| 反馈形式 | 审核者输出结构化 JSON，提议者据此修改 | 模型看图后直接输出修订稿 |
+| 审查标准 | 完整的 `REVIEW_RUBRIC` | 系统提示里的五项简短自查 |
+| 停止条件 | 审核通过即停 | 固定跑满轮数 |
+| v9 中看图修改次数 | 0（首轮通过） | 3 |
+
+单 Agent 第一次看图修改时输入约 4.1 万 token，第三次才到 9.3 万，所以峰值差距同时来自截图累积和修改次数。“独立评分”与审核者用的是同一个模型、同一套提示；正式验收只要求分工方案的成稿通过。`REVIEW_RUBRIC` 只列文字溢出、拥挤、图片尺寸、可读性和布局五类问题，没有让评审核对图与说明是否对应。
+
+v9 的两份 95 分成稿都有评审没有报告的版面问题：分工稿第 5、15、16 页的图注在源码里存在，渲染后完全看不见；单 Agent 稿第 5、16、17 页的图注被页面底边切掉一部分。原因是源码检查要求原图使用 `max-height: 460px`，加上标题后超出了 Slidev 552 px 高的页面。现在已改为 360px，并用 v9 的这几页源码重新渲染确认图注完整可见；已有运行记录保持原样。
+
+其他两次完整的双组运行（提示词有调整，不宜直接合并）中，分工方案的峰值输入都较低，评分和总用量却不稳定：v4 两组均为 85 分，总用量 207,692 / 198,584；v6 分工 85 分、单 Agent 95 分，且同一份分工稿审核者给 95 分、独立评分给 85 分。每种条件各只有一次运行，这些分数差异不能当作质量结论。
 
 ### 预期输出示例
 
@@ -152,7 +161,7 @@ Proposer 只写 Slidev 代码、Reviewer 真正把每页**渲染成 PNG** 再用
 
 ```
 output/
-├── dual_round1_slides.md      # 双 Agent 第 1 版 slidev 源码（首版故意很挤）
+├── dual_round1_slides.md      # 双 Agent 第 1 版 slidev 源码
 ├── dual_round1_review.json    # Reviewer 对第 1 版的结构化建议 JSON
 ├── dual_round2_slides.md      # 据反馈修订后的第 2 版
 ├── dual_round2_review.json
@@ -164,7 +173,7 @@ output/
 
 slidev_workspace/exports/
 ├── dual_round1/1.png … 5.png      # 首版渲染：段落太长、图表底部超出页面
-├── dual_round2/1.png … 8.png      # 修订版：拆页后每页 8 张更干净
+├── dual_round2/1.png … 8.png      # 修订版：拆页后共 8 张截图，每页一张
 └── single_round1/1.png …          # 单 Agent 各版渲染
 ```
 
@@ -232,6 +241,8 @@ slidev_workspace/exports/
   API 调用；已把截图统一缩放到 1280px 宽以控制 token。
 - **确定性**：LLM 与 Vision 判定有随机性，具体分数/建议每次略有不同；`temperature`
   已调低，但迭代是否恰好"1 轮达标"取决于首版质量。
+- **评审漏检**：视觉评审可能放过被裁掉或看不见的图注（v9 两份成稿都是如此）。评分与审核者同模型、同提示，
+  不是独立的人工评审；要比较质量，最好换模型评分并加入人工盲评。
 - **渲染依赖**：`slidev export` 依赖 playwright-chromium；无网络/无法装 chromium 的
   环境需先解决浏览器二进制问题（见"运行"第 2 步）。
 
@@ -256,6 +267,23 @@ provenance-tracked figure crops, rendered every page, and scored 95/pass under
 the same independent Vision judge. Quality tied; dual-agent peak context was
 24,186 tokens versus 92,601 for single-agent self-review (3.83×), with total
 usage 73,227 versus 298,259 tokens. Every formal gate is true.
+
+Read that comparison with its conditions. The arms differ in more than role
+split: the self-review agent keeps every past screenshot, revises directly from
+images under a short five-item self-check, and always runs all rounds (3
+image-based revisions in v9), while the reviewer sees only the current render,
+returns JSON under the full `REVIEW_RUBRIC`, and stops on pass (round 1 in v9).
+The self-review agent's first image revision used 40,646 input tokens; 92,601
+was its third. The "independent" judge is the same model and prompt as the
+reviewer, and formal acceptance only requires the dual deck to pass. The rubric
+does not ask whether figures and captions match. Both 95-point decks have
+caption defects the judge did not report: dual pages 5, 15 and 16 lose the
+caption entirely, single pages 5, 16 and 17 have it cut at the bottom edge. The
+cause was the 460 px figure height required by the source preflight; it is now
+360 px, re-rendered from the v9 page sources to confirm the caption fits. The
+recorded run is unchanged. Earlier complete runs (v4: 85/85, v6: 85 dual / 95
+single) also had lower dual peak input, but scores and total usage did not
+repeat, and each condition ran once.
 
 ### Why render before judging
 
@@ -408,6 +436,7 @@ and are never promoted when the independent judge reports a blocking defect.
 - **Input modes**: the canonical mode parses a real hash-pinned PDF and uses three crops from that PDF. `--paper PATH` deliberately remains a non-canonical compatibility mode with programmatic figures.
 - **Cost/time**: up to 20 screenshots per Reviewer round; screenshots are scaled to 1280px wide before the Vision call.
 - **Non-determinism**: LLM/Vision scores vary; `temperature` lowered but “pass in 1 round” depends on first draft.
+- **Judge misses**: the Vision judge can pass decks with cropped or invisible captions (both v9 finals). It shares model and prompt with the reviewer; a fair quality comparison needs a different judge model plus blind human review.
 - **Render deps**: `slidev export` needs playwright-chromium; fix binary issues before running (see step 2).
 
 ---
